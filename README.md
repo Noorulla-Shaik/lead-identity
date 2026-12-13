@@ -1,38 +1,87 @@
-# LEAD Identity — Official Digital Member Profiles
+# LEAD Identity
 
-**LEAD Club** — *Learn. Explore. Adapt. Develop.*
+**Learn. Explore. Adapt. Develop.**
 
-LEAD Identity is a lightweight Next.js App Router member portfolio and digital identity registry synchronized automatically during local development from a published **Google Sheets CSV URL** (`GOOGLE_SHEETS_CSV_URL`), with automatic **Google Drive** portrait downloading, EXIF stripping, and WebP optimization.
+LEAD Identity is the official digital member profile platform of LEAD Club. It provides individual profile pages for club members, showcasing their roles, interests and professional connections.
 
-## Architecture
+## Features
 
+- Individual member profile pages
+- Automatic Google Sheets synchronization
+- Google Drive profile photographs
+- Automatic image optimization
+- About and social media channels
+- Responsive design for desktop, tablet and mobile
+- Easy member management without modifying code
+- Static website hosting with Vercel
+
+## Tech Stack
+
+- Next.js
+- React
+- TypeScript
+- Tailwind CSS
+- Google Sheets
+- Google Drive
+- Sharp
+- Vercel
+
+## How It Works
+
+Google Sheets stores member information, while Google Drive stores profile photographs.
+
+The website retrieves member data, optimizes photographs and automatically generates individual profile pages.
+
+No dedicated backend, database or API credentials are required.
+
+## Getting Started
+
+Install dependencies:
+
+```bash
+npm install
 ```
-Google Sheet ("Members" published CSV) + Google Drive Portraits
-  └─▶ Local Dev Auto-Sync (scripts/dev-with-sync.mjs every 10s) OR Production Build Sync
-        └─▶ Optimized WebP Portraits (public/images/synced/) + src/data/members.json
-              └─▶ Next.js App Router Static Export (/, /<slug>, /404)
+
+Configure the `.env.local` file using `.env.example` as a reference.
+
+Start the development server:
+
+```bash
+npm run dev
 ```
 
-- **Zero Cloud Credentials Required:** Uses the published `Members` worksheet CSV URL (`GOOGLE_SHEETS_CSV_URL`) and publicly shared ("Anyone with the link") Google Drive portraits.
-- **Automatic Local Polling:** Running `npm run dev` executes an immediate initial sync and checks Google Sheets every `10` seconds (`SYNC_INTERVAL_SECONDS`, local dev only), updating `src/data/members.json` only when changes occur without restarting Next.js.
-- **Portrait Optimization & Caching:** Extracts Drive file IDs (`/file/d/ID/view`, `/open?id=ID`, `/uc?id=ID`), strips EXIF metadata via `sharp`, converts portraits to content-hashed `.webp` files in `public/images/synced/`, cleans obsolete caches automatically, and re-validates unchanged links every `60` seconds (`IMAGE_REFRESH_INTERVAL_SECONDS`, local dev only).
-- **Static Export Ready:** Uses Next.js App Router with `output: "export"` and `generateStaticParams` for Vercel static deployment (`out/`).
+## Available Commands
 
-## Scripts
+| Command | Description |
+|---|---|
+| `npm run dev` | Start the development server |
+| `npm run sync:members` | Synchronize member data and photographs |
+| `npm run build` | Generate the production website |
+| `npm run lint` | Check code quality |
+| `npm run typecheck` | Check TypeScript errors |
+| `npm run test:sync` | Test synchronization |
 
-| Command | Purpose |
-| --- | --- |
-| `npm run dev` | Run initial sync, start Next.js dev server, and poll Sheets every 10s |
-| `npm run sync:members` | Manual one-shot sync (`--refresh-images` forces portrait re-check) |
-| `npm run validate:members` | Validate `src/data/members.json` schema, slugs, and local images |
-| `npm run test:sync` | Run automated unit & integration tests for CSV sync & WebP caching |
-| `npm run typecheck` | Run TypeScript checks (`tsc --noEmit`) |
-| `npm run lint` | Run ESLint checks |
-| `npm run build` | Fetch CSV, optimize portraits, validate records, and build static `out/` |
+## Member Management
 
-## Documentation
+All member information is managed through Google Sheets.
 
-- [GOOGLE_SHEETS_SETUP.md](./GOOGLE_SHEETS_SETUP.md) — Google Sheet setup, CSV URL, and Google Drive portrait sharing guide.
-- [MEMBER_DATA_GUIDE.md](./MEMBER_DATA_GUIDE.md) — Column mapping and publishing controls.
-- [DEPLOYMENT.md](./DEPLOYMENT.md) — GitHub & Vercel deployment guide, environment variables, and future automatic sync.
-- [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md) — Warm Ivory & Burnt Orange editorial visual specification.
+- Add a row to create a member profile.
+- Edit a row to update member information.
+- Add a Google Drive sharing link to update photographs.
+- Leave unavailable social media fields empty.
+- Set `published` to `FALSE` to hide a profile.
+
+Local synchronization runs automatically during development. Production changes require a new deployment.
+
+Only approved public member information and photographs should be included in the published spreadsheet.
+
+## Official Website
+
+[leadclub.xyz](https://leadclub.xyz)
+
+## Maintained By
+
+**LEAD Club**
+KITS Akshar Institute of Technology
+
+Built for the community, by the community.
