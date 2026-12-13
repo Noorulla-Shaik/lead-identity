@@ -5,12 +5,9 @@
   "license": "MIT",
   "private": true,
   "scripts": {
-    "dev": "node scripts/dev-with-sync.mjs",
-    "dev:next": "next dev",
-    "sync:members": "node scripts/sync-members.mjs",
-    "validate:members": "node scripts/validate-members.mjs",
+    "dev": "next dev",
     "test:sync": "node --test scripts/test-sync.mjs",
-    "build": "node scripts/sync-members.mjs --build && node scripts/validate-members.mjs && next build",
+    "build": "next build",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit"

@@ -2,10 +2,10 @@ import type { MetadataRoute } from "next";
 import { BRAND_CONFIG, getCanonicalProfileUrl } from "@/config/brand";
 import { getAllMembers } from "@/lib/members";
 
-export const dynamic = "force-static";
+export const dynamic = "force-dynamic";
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const members = getAllMembers();
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const members = await getAllMembers();
   const now = new Date();
 
   return [

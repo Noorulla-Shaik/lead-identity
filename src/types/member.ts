@@ -40,3 +40,8 @@ export interface MemberRecord {
   isDemo?: boolean;
   socialLinks?: MemberSocialLinks;
 }
+
+export interface PortraitSourceDescriptor {
+  sourceUrl: string;
+  sourceHash: string;
+}

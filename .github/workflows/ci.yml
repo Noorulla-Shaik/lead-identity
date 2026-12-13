@@ -26,20 +26,8 @@ jobs:
       - name: Install dependencies cleanly
         run: npm ci
 
-      - name: Run synchronization unit & security tests
+      - name: Run synthetic runtime synchronization & security tests
         run: npm run test:sync
-
-      - name: Generate synthetic member dataset for CI build (no .env.local or production sheets)
-        run: |
-          cat <<'EOF' > "$RUNNER_TEMP/synthetic-members.csv"
-          slug,fullName,designation,department,profileImage,shortIntroduction,biography,responsibilities,interests,linkedin,github,instagram,portfolio,email,status,published,displayOrder
-          ci-synthetic-member,CI Test Member,Engineering Lead,Computer Science,,Synthetic CI fixture profile for automated static build validation.,Synthetic biography used solely to verify Next.js static generation in GitHub Actions.,Validates profile route compilation without external credentials.,Automated testing,https://linkedin.com/in/ci-test,https://github.com/ci-test,https://instagram.com/ci_test,https://example.invalid,ci@example.invalid,Active,TRUE,1
-          ci-unpublished-draft,Unpublished Draft,Member,Design,,Should be excluded from build output.,Draft record used to verify published=FALSE filtering.,Draft responsibilities,,https://linkedin.com/in/draft,,,,,Active,FALSE,2
-          EOF
-          node scripts/sync-members.mjs --csv="$RUNNER_TEMP/synthetic-members.csv"
-
-      - name: Validate synthetic member dataset
-        run: npm run validate:members
 
       - name: TypeScript typecheck
         run: npm run typecheck
@@ -47,10 +35,10 @@ jobs:
       - name: ESLint checks
         run: npm run lint
 
-      - name: Verify Next.js static export build
+      - name: Verify Next.js production build (no .env.local or external credentials)
         env:
           NEXT_PUBLIC_SITE_URL: https://example.invalid
-        run: npx next build
+        run: npm run build
 
       - name: Dependency vulnerability audit (high & critical)
         run: npm audit --audit-level=high

@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import dns from "node:dns";
-import fs from "node:fs";
 import https from "node:https";
 import net from "node:net";
 import path from "node:path";
@@ -55,14 +54,12 @@ export const RESERVED_ROUTE_SLUGS = new Set([
   "og",
 ]);
 
-const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB safety limit
 const MAX_CSV_BYTES = 5 * 1024 * 1024; // 5 MB CSV safety limit
 const MAX_REDIRECTS = 5;
 const NETWORK_TIMEOUT_MS = 15000;
-
-export { SLUG_REGEX };
 
 const SUPPORTED_IMAGE_MIME_TYPES = new Set([
   "image/jpeg",
@@ -73,41 +70,6 @@ const SUPPORTED_IMAGE_MIME_TYPES = new Set([
   "image/gif",
   "image/tiff",
 ]);
-
-/**
- * Loads `.env` and `.env.local` into `process.env` without overwriting existing OS env vars.
- */
-export function loadEnvFiles(cwd = process.cwd()) {
-  for (const fileName of [".env", ".env.local"]) {
-    const filePath = path.join(cwd, fileName);
-    if (!fs.existsSync(filePath)) continue;
-
-    const raw = fs.readFileSync(filePath, "utf8");
-    const lines = raw.split(/\r?\n/);
-
-    for (let i = 0; i < lines.length; i++) {
-      const trimmed = lines[i].trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-
-      const eqIndex = trimmed.indexOf("=");
-      if (eqIndex <= 0) continue;
-
-      const key = trimmed.slice(0, eqIndex).trim();
-      let val = trimmed.slice(eqIndex + 1).trim();
-
-      if (
-        (val.startsWith('"') && val.endsWith('"')) ||
-        (val.startsWith("'") && val.endsWith("'"))
-      ) {
-        val = val.slice(1, -1);
-      }
-
-      if (process.env[key] === undefined) {
-        process.env[key] = val.replace(/\\n/g, "\n");
-      }
-    }
-  }
-}
 
 export function parseBooleanCell(rawValue, fieldName, rowContext) {
   const val = String(rawValue ?? "").trim().toLowerCase();
@@ -196,7 +158,6 @@ export function isPrivateOrReservedIp(ip) {
   }
   if (ipVersion === 6) {
     if (clean === "::" || clean === "::1") return true;
-    // IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1)
     if (clean.startsWith("::ffff:")) {
       const tail = clean.slice("::ffff:".length);
       if (net.isIPv4(tail)) return isPrivateOrReservedIpv4(tail);
@@ -232,7 +193,6 @@ function isPrivateOrLocalHostname(hostname) {
   if (net.isIP(lower)) {
     return isPrivateOrReservedIp(lower);
   }
-  // Reject non-canonical single-integer or octal/hex IPv4 forms (e.g. 2130706433, 0x7f000001, 0177.0.0.1)
   if (/^(?:0x[0-9a-f]+|0[0-7]+|\d+)$/i.test(lower)) {
     return true;
   }
@@ -273,7 +233,7 @@ export function assertSafeRemoteUrl(urlString, label = "URL") {
 
 /**
  * Creates a Node socket lookup callback bound directly to TCP connection establishment,
- * blocking DNS rebinding / TOCTOU attacks by validating every resolved IP before `connect()`.
+ * preventing DNS rebinding / TOCTOU by validating every resolved IP before `connect()`.
  */
 export function createPinnedSafeLookup(label = "URL", resolveFn = dns.lookup) {
   return (hostname, options, callback) => {
@@ -329,10 +289,6 @@ export function createPinnedSafeLookup(label = "URL", resolveFn = dns.lookup) {
   };
 }
 
-/**
- * Performs an HTTPS request using socket-bound DNS validation (`lookup`) so the
- * connected TCP peer IP is guaranteed to match the validated public IP.
- */
 function safeHttpsRequest(urlString, { headers = {}, signal, label = "URL" } = {}) {
   return new Promise((resolve, reject) => {
     const parsed = new URL(urlString);
@@ -354,8 +310,7 @@ function safeHttpsRequest(urlString, { headers = {}, signal, label = "URL" } = {
             responseHeaders.set(k, String(v));
           }
         }
-        const body =
-          status === 204 || status === 304 ? null : Readable.toWeb(res);
+        const body = status === 204 || status === 304 ? null : Readable.toWeb(res);
         resolve({
           status,
           ok: status >= 200 && status < 300,
@@ -365,9 +320,7 @@ function safeHttpsRequest(urlString, { headers = {}, signal, label = "URL" } = {
       }
     );
 
-    req.on("error", (err) => {
-      reject(err);
-    });
+    req.on("error", (err) => reject(err));
     req.end();
   });
 }
@@ -386,13 +339,29 @@ export function extractGoogleDriveFileId(urlObj) {
   return null;
 }
 
+export function isValidLocalPortraitPath(rawPath) {
+  const val = String(rawPath ?? "").trim();
+  if (!val.startsWith("/")) return false;
+  const normalized = path.posix.normalize(val);
+  return (
+    normalized.startsWith("/images/") &&
+    !normalized.includes("..") &&
+    !/[?#]/.test(normalized)
+  );
+}
+
 /**
  * Converts Google Drive sharing links to direct download URLs when applicable.
  */
 export function normalizeImageSourceUrl(rawUrl) {
   const val = String(rawUrl ?? "").trim();
   if (!val) return "";
-  if (val.startsWith("/")) return val;
+  if (val.startsWith("/")) {
+    if (!isValidLocalPortraitPath(val)) {
+      throw new Error(`Invalid local portrait path "${val}". Must reside inside /images/.`);
+    }
+    return path.posix.normalize(val);
+  }
 
   const parsed = assertSafeRemoteUrl(val, "profileImage");
 
@@ -407,6 +376,10 @@ export function normalizeImageSourceUrl(rawUrl) {
   }
 
   return parsed.toString();
+}
+
+export function computePortraitVersionHash(normalizedUrl) {
+  return crypto.createHash("sha256").update(normalizedUrl).digest("hex").slice(0, 12);
 }
 
 /**
@@ -465,9 +438,20 @@ export function parseCsvRows(csvText) {
 
 /**
  * Transforms raw 2D spreadsheet rows (`rows[0]` = header row) into sanitized,
- * validated, sorted, published-only `MemberRecord[]`.
+ * validated, sorted, published-only runtime state `{ members, portraitSources, version }`.
+ *
+ * @param {string[][]} rawRows
+ * @param {{ excludeDemo?: boolean }} [options]
+ * @returns {{
+ *   members: import("@/types/member").MemberRecord[];
+ *   portraitSources: Record<string, import("@/types/member").PortraitSourceDescriptor>;
+ *   version: string;
+ * }}
  */
-export function transformSheetRowsToMembers(rawRows) {
+export function transformSheetRowsToRuntimeData(
+  rawRows,
+  { excludeDemo = process.env.EXCLUDE_DEMO_PROFILES === "true" } = {}
+) {
   if (!Array.isArray(rawRows) || rawRows.length === 0) {
     throw new Error("Published CSV worksheet is empty. Expected header row in row 1.");
   }
@@ -597,13 +581,44 @@ export function transformSheetRowsToMembers(rawRows) {
       socialLinks.email = email;
     }
 
-    // Validate image syntax softly: invalid image strings log warnings at portrait sync
+    const isDemo = /\bdemonstration\b/i.test(
+      `${designation} ${shortIntroduction} ${biographySummary}`
+    );
+
+    if (excludeDemo && isDemo) {
+      continue;
+    }
+
+    let profileImage = "";
+    let portraitSource = null;
+
+    if (rawProfileImage) {
+      try {
+        const normalizedImg = normalizeImageSourceUrl(rawProfileImage);
+        if (normalizedImg.startsWith("/")) {
+          profileImage = normalizedImg;
+        } else if (normalizedImg) {
+          const sourceHash = computePortraitVersionHash(normalizedImg);
+          profileImage = `/api/portraits/${encodeURIComponent(slug)}?v=${sourceHash}`;
+          portraitSource = {
+            sourceUrl: normalizedImg,
+            sourceHash,
+          };
+        }
+      } catch (err) {
+        console.warn(
+          `[sheets-sync] Ignoring invalid portrait URL for "${slug}": ${err.message}`
+        );
+        profileImage = "";
+      }
+    }
+
     const record = {
       slug,
       fullName,
       designation,
       ...(department ? { department } : {}),
-      profileImage: rawProfileImage,
+      profileImage,
       shortIntroduction,
       biography: {
         summary: biographySummary,
@@ -612,14 +627,11 @@ export function transformSheetRowsToMembers(rawRows) {
       ...(interests ? { interests } : {}),
       membershipStatus,
       displayOrder,
+      ...(isDemo ? { isDemo: true } : {}),
       ...(Object.keys(socialLinks).length > 0 ? { socialLinks } : {}),
     };
 
-    if (/\bdemonstration\b/i.test(`${designation} ${shortIntroduction} ${biographySummary}`)) {
-      record.isDemo = true;
-    }
-
-    staged.push({ record, rowOrder: rowNumber });
+    staged.push({ record, portraitSource, rowOrder: rowNumber });
   }
 
   staged.sort((a, b) => {
@@ -629,7 +641,21 @@ export function transformSheetRowsToMembers(rawRows) {
     return a.rowOrder - b.rowOrder;
   });
 
-  return staged.map((item) => item.record);
+  const members = staged.map((item) => item.record);
+  const portraitSources = {};
+  for (const item of staged) {
+    if (item.portraitSource) {
+      portraitSources[item.record.slug] = item.portraitSource;
+    }
+  }
+
+  const version = crypto
+    .createHash("sha256")
+    .update(JSON.stringify({ members, portraitSources }))
+    .digest("hex")
+    .slice(0, 16);
+
+  return { members, portraitSources, version };
 }
 
 async function readResponseBytesWithLimit(response, maxBytes, label = "Response") {
@@ -664,7 +690,7 @@ async function readResponseBytesWithLimit(response, maxBytes, label = "Response"
 /**
  * Fetches a remote URL while validating each redirect target, socket-bound DNS resolution, size, and timeout.
  */
-async function fetchWithSafeRedirects(
+export async function fetchWithSafeRedirects(
   initialUrl,
   { fetchImpl = fetch, headers = {}, label = "image URL", timeoutMs = NETWORK_TIMEOUT_MS } = {}
 ) {
@@ -707,7 +733,7 @@ async function fetchWithSafeRedirects(
  * Strips EXIF metadata, preserves orientation & aspect ratio, and optimizes to WebP.
  */
 export async function optimizePortraitToWebp(rawBuffer) {
-  const optimized = await sharp(rawBuffer, { limitInputPixels: 40_000_000 })
+  return sharp(rawBuffer, { limitInputPixels: 40_000_000 })
     .rotate()
     .resize({
       width: 1200,
@@ -717,242 +743,103 @@ export async function optimizePortraitToWebp(rawBuffer) {
     })
     .webp({ quality: 84, effort: 4 })
     .toBuffer();
-
-  return optimized;
-}
-
-function readCacheManifest(manifestPath) {
-  if (!fs.existsSync(manifestPath)) return {};
-  try {
-    return JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  } catch {
-    return {};
-  }
 }
 
 /**
- * Resolves local photos, caches/optimizes remote HTTPS & Google Drive photos into
- * `public/images/synced/<slug>-<hash8>.webp` with EXIF removal and content-based invalidation.
+ * Fetches an external/Google Drive portrait safely and returns optimized EXIF-free WebP bytes.
+ *
+ * @param {string} normalizedUrl
+ * @param {{
+ *   prevMeta?: { etag?: string; lastModified?: string } | null;
+ *   fetchImpl?: typeof fetch;
+ * }} [options]
+ * @returns {Promise<
+ *   | { status: "updated"; webpBase64: string; rawSha256: string; etag: string; lastModified: string }
+ *   | { status: "not_modified" }
+ * >}
  */
-export async function syncMemberPortraits(
-  members,
-  {
-    publicDir = path.resolve(process.cwd(), "public"),
-    fetchImpl = fetch,
-    imageRefreshIntervalMs = Number(process.env.IMAGE_REFRESH_INTERVAL_SECONDS || 60) * 1000,
-    forceRefresh = false,
-    strictImages = false,
-    nowMs = Date.now(),
-  } = {}
+export async function fetchOptimizedPortrait(
+  normalizedUrl,
+  { prevMeta = null, fetchImpl = fetch } = {}
 ) {
-  const syncedDir = path.join(publicDir, "images", "synced");
-  const manifestPath = path.join(syncedDir, ".cache-manifest.json");
-  const prevManifest = readCacheManifest(manifestPath);
-  const nextManifest = {};
-  const expectedFiles = new Set([".cache-manifest.json"]);
-  const warnings = [];
+  assertSafeRemoteUrl(normalizedUrl, "image URL");
 
-  for (const member of members) {
-    const rawSrc = member.profileImage?.trim() || "";
-    if (!rawSrc) {
-      member.profileImage = "";
-      continue;
-    }
+  const headers = {};
+  if (prevMeta?.etag) {
+    headers["If-None-Match"] = prevMeta.etag;
+  }
+  if (prevMeta?.lastModified) {
+    headers["If-Modified-Since"] = prevMeta.lastModified;
+  }
 
-    if (rawSrc.startsWith("/")) {
-      const normalizedLocal = path.posix.normalize(rawSrc);
-      const resolvedPublic = path.resolve(publicDir);
-      const resolvedLocal = path.resolve(resolvedPublic, `.${normalizedLocal}`);
-      if (
-        !normalizedLocal.startsWith("/images/") ||
-        normalizedLocal.includes("..") ||
-        !resolvedLocal.startsWith(resolvedPublic + path.sep) ||
-        !fs.existsSync(resolvedLocal)
-      ) {
-        const msg = `Member "${member.slug}" references missing or invalid local photograph "${rawSrc}".`;
-        if (strictImages) throw new Error(msg);
-        warnings.push(msg);
-        member.profileImage = "";
-      } else {
-        member.profileImage = normalizedLocal;
-      }
-      continue;
-    }
+  const response = await fetchWithSafeRedirects(normalizedUrl, {
+    fetchImpl,
+    headers,
+    label: "image URL",
+    timeoutMs: NETWORK_TIMEOUT_MS,
+  });
 
-    let normalizedUrl;
-    try {
-      normalizedUrl = normalizeImageSourceUrl(rawSrc);
-    } catch (err) {
-      if (strictImages) throw err;
-      warnings.push(`Invalid portrait URL for "${member.slug}": ${err.message}`);
-      member.profileImage = "";
-      continue;
-    }
+  if (response.status === 304 && prevMeta) {
+    return { status: "not_modified" };
+  }
 
-    const cachedEntry = prevManifest[member.slug];
-    const cachedDiskPath =
-      cachedEntry?.fileName ? path.join(syncedDir, cachedEntry.fileName) : "";
-    const hasValidCache = Boolean(
-      cachedEntry &&
-        cachedEntry.sourceUrl === normalizedUrl &&
-        cachedDiskPath &&
-        fs.existsSync(cachedDiskPath)
+  if (response.status === 429) {
+    const retryAfter = response.headers.get("retry-after");
+    throw new Error(
+      `Rate limited (HTTP 429)${retryAfter ? ` — retry after ${retryAfter}s` : ""}`
     );
-
-    const refreshDue =
-      forceRefresh ||
-      !hasValidCache ||
-      nowMs - (cachedEntry.lastFetchedAt || 0) >= imageRefreshIntervalMs;
-
-    if (hasValidCache && !refreshDue) {
-      member.profileImage = `/images/synced/${cachedEntry.fileName}`;
-      nextManifest[member.slug] = cachedEntry;
-      expectedFiles.add(cachedEntry.fileName);
-      continue;
-    }
-
-    try {
-      const headers = {};
-      if (hasValidCache && cachedEntry.etag) {
-        headers["If-None-Match"] = cachedEntry.etag;
-      }
-      if (hasValidCache && cachedEntry.lastModified) {
-        headers["If-Modified-Since"] = cachedEntry.lastModified;
-      }
-
-      const response = await fetchWithSafeRedirects(normalizedUrl, {
-        fetchImpl,
-        headers,
-      });
-
-      if (response.status === 304 && hasValidCache) {
-        member.profileImage = `/images/synced/${cachedEntry.fileName}`;
-        nextManifest[member.slug] = {
-          ...cachedEntry,
-          lastFetchedAt: nowMs,
-        };
-        expectedFiles.add(cachedEntry.fileName);
-        continue;
-      }
-
-      if (response.status === 429) {
-        const retryAfter = response.headers.get("retry-after");
-        throw new Error(
-          `Rate limited (HTTP 429)${retryAfter ? ` — retry after ${retryAfter}s` : ""}`
-        );
-      }
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const contentLength = Number(response.headers.get("content-length") || "0");
-      if (contentLength > MAX_IMAGE_BYTES) {
-        throw new Error(`Image exceeds ${MAX_IMAGE_BYTES / (1024 * 1024)} MB limit`);
-      }
-
-      const contentType = (response.headers.get("content-type") || "")
-        .split(";")[0]
-        .trim()
-        .toLowerCase();
-
-      if (!SUPPORTED_IMAGE_MIME_TYPES.has(contentType)) {
-        const driveHint = normalizedUrl.includes("drive.google.com")
-          ? " Ensure the Google Drive file is shared as 'Anyone with the link can view'."
-          : "";
-        throw new Error(
-          `Unsupported content-type "${contentType || "unknown"}".${driveHint}`
-        );
-      }
-
-      const rawBuffer = await readResponseBytesWithLimit(
-        response,
-        MAX_IMAGE_BYTES,
-        "Downloaded image"
-      );
-      if (rawBuffer.length === 0) {
-        throw new Error("Downloaded empty image buffer");
-      }
-
-      // Verify actual decoded image header matches a supported raster format before caching
-      const imgMeta = await sharp(rawBuffer, { limitInputPixels: 40_000_000 }).metadata();
-      if (
-        !imgMeta.format ||
-        !["jpeg", "png", "webp", "gif", "tiff", "avif", "heif"].includes(imgMeta.format)
-      ) {
-        throw new Error(`Decoded image format "${imgMeta.format || "unknown"}" is not permitted.`);
-      }
-
-      const rawHash = crypto.createHash("sha256").update(rawBuffer).digest("hex");
-
-      if (hasValidCache && cachedEntry.rawSha256 === rawHash) {
-        member.profileImage = `/images/synced/${cachedEntry.fileName}`;
-        nextManifest[member.slug] = {
-          ...cachedEntry,
-          etag: response.headers.get("etag") || cachedEntry.etag || "",
-          lastModified: response.headers.get("last-modified") || cachedEntry.lastModified || "",
-          lastFetchedAt: nowMs,
-        };
-        expectedFiles.add(cachedEntry.fileName);
-        continue;
-      }
-
-      // Optimize into WebP & remove EXIF metadata
-      const webpBuffer = await optimizePortraitToWebp(rawBuffer);
-      const webpHash8 = crypto
-        .createHash("sha256")
-        .update(webpBuffer)
-        .digest("hex")
-        .slice(0, 8);
-      const fileName = `${member.slug}-${webpHash8}.webp`;
-
-      fs.mkdirSync(syncedDir, { recursive: true });
-      fs.writeFileSync(path.join(syncedDir, fileName), webpBuffer);
-
-      member.profileImage = `/images/synced/${fileName}`;
-      nextManifest[member.slug] = {
-        sourceUrl: normalizedUrl,
-        fileName,
-        rawSha256: rawHash,
-        etag: response.headers.get("etag") || "",
-        lastModified: response.headers.get("last-modified") || "",
-        lastFetchedAt: nowMs,
-      };
-      expectedFiles.add(fileName);
-    } catch (err) {
-      const msg = `Portrait fetch failed for "${member.slug}" (${rawSrc}): ${err.message}`;
-      if (strictImages) throw new Error(msg);
-      warnings.push(msg);
-
-      if (hasValidCache) {
-        // Retain last valid image if periodic refresh fails temporarily
-        member.profileImage = `/images/synced/${cachedEntry.fileName}`;
-        nextManifest[member.slug] = cachedEntry;
-        expectedFiles.add(cachedEntry.fileName);
-      } else {
-        member.profileImage = "";
-      }
-    }
   }
 
-  // Ensure portrait cache directory exists, write updated manifest & remove obsolete cached photographs
-  fs.mkdirSync(syncedDir, { recursive: true });
-  fs.writeFileSync(
-    manifestPath,
-    `${JSON.stringify(nextManifest, null, 2)}\n`,
-    "utf8"
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+
+  const contentLength = Number(response.headers.get("content-length") || "0");
+  if (contentLength > MAX_IMAGE_BYTES) {
+    throw new Error(`Image exceeds ${MAX_IMAGE_BYTES / (1024 * 1024)} MB limit`);
+  }
+
+  const contentType = (response.headers.get("content-type") || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+
+  if (!SUPPORTED_IMAGE_MIME_TYPES.has(contentType)) {
+    const driveHint = normalizedUrl.includes("drive.google.com")
+      ? " Ensure the Google Drive file is shared as 'Anyone with the link can view'."
+      : "";
+    throw new Error(
+      `Unsupported content-type "${contentType || "unknown"}".${driveHint}`
+    );
+  }
+
+  const rawBuffer = await readResponseBytesWithLimit(
+    response,
+    MAX_IMAGE_BYTES,
+    "Downloaded image"
   );
-  for (const entry of fs.readdirSync(syncedDir)) {
-    if (!expectedFiles.has(entry)) {
-      fs.unlinkSync(path.join(syncedDir, entry));
-    }
+  if (rawBuffer.length === 0) {
+    throw new Error("Downloaded empty image buffer");
   }
 
-  for (const w of warnings) {
-    console.warn(`[sync-members] WARNING: ${w}`);
+  const imgMeta = await sharp(rawBuffer, { limitInputPixels: 40_000_000 }).metadata();
+  if (
+    !imgMeta.format ||
+    !["jpeg", "png", "webp", "gif", "tiff", "avif", "heif"].includes(imgMeta.format)
+  ) {
+    throw new Error(`Decoded image format "${imgMeta.format || "unknown"}" is not permitted.`);
   }
 
-  return { members, warnings };
+  const rawSha256 = crypto.createHash("sha256").update(rawBuffer).digest("hex");
+  const webpBuffer = await optimizePortraitToWebp(rawBuffer);
+
+  return {
+    status: "updated",
+    webpBase64: webpBuffer.toString("base64"),
+    rawSha256,
+    etag: response.headers.get("etag") || "",
+    lastModified: response.headers.get("last-modified") || "",
+  };
 }
 
 /**
@@ -963,7 +850,7 @@ export async function fetchPublishedCsvRows(csvUrl, fetchImpl = fetch) {
   try {
     parsed = new URL(csvUrl);
   } catch {
-    throw new Error(`Invalid GOOGLE_SHEETS_CSV_URL "${csvUrl}". Expected a valid https:// URL.`);
+    throw new Error(`Invalid GOOGLE_SHEETS_CSV_URL. Expected a valid https:// URL.`);
   }
 
   if (parsed.protocol !== "https:") {
@@ -982,7 +869,7 @@ export async function fetchPublishedCsvRows(csvUrl, fetchImpl = fetch) {
     });
   } catch (err) {
     throw new Error(
-      `Network error fetching Google Sheets CSV (${parsed.origin}${parsed.pathname}): ${err.message}`
+      `Network error fetching Google Sheets CSV: ${err.message}`
     );
   }
 

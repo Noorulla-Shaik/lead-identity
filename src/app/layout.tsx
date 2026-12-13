@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { BRAND_CONFIG } from "@/config/brand";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { LiveDataRefresher } from "@/components/LiveDataRefresher";
+import { getSyncIntervalSeconds } from "@/lib/members";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -48,6 +50,8 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const syncIntervalSeconds = getSyncIntervalSeconds();
+
   return (
     <html lang="en">
       <head>
@@ -64,7 +68,10 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-[#F2EFE7] text-[#151515] antialiased">
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <LiveDataRefresher intervalSeconds={syncIntervalSeconds} />
+          {children}
+        </ThemeProvider>
       </body>
     </html>
   );

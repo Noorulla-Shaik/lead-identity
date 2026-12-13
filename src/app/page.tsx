@@ -12,6 +12,8 @@ import {
 import { DirectoryClient } from "@/components/directory/DirectoryClient";
 import { BrandRevealShowcase } from "@/components/home/BrandRevealShowcase";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: `${BRAND_CONFIG.platformName} — ${BRAND_CONFIG.clubName}`,
   description:
@@ -42,8 +44,8 @@ export const metadata: Metadata = {
   },
 };
 
-export default function HomePage() {
-  const members = getAllMembers();
+export default async function HomePage() {
+  const members = await getAllMembers();
 
   return (
     <div className="relative flex min-h-screen flex-col">

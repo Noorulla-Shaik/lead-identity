@@ -15,7 +15,9 @@ function resolveIdentityBaseUrl(): string {
   const vercelPreview = process.env.VERCEL_URL?.trim();
   if (vercelPreview) return `https://${vercelPreview.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`;
 
-  return "http://localhost:3000";
+  return process.env.NODE_ENV === "production"
+    ? "https://leadclub-kitsakshar.vercel.app"
+    : "http://localhost:3000";
 }
 
 export const BRAND_CONFIG = {

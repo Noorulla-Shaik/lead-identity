@@ -40,10 +40,16 @@ export function isSafeHttpUrl(rawUrl: string): boolean {
   }
 }
 
+const SAFE_RUNTIME_PORTRAIT_REGEX =
+  /^\/api\/portraits\/[a-z0-9]+(?:-[a-z0-9]+)*(?:\?v=[a-f0-9]{12})?$/;
+
 export function isSafePortraitSrc(rawSrc: string): boolean {
   const clean = rawSrc.trim();
   if (!clean) return true;
   if (clean.startsWith("/images/") && !clean.includes("..")) {
+    return true;
+  }
+  if (SAFE_RUNTIME_PORTRAIT_REGEX.test(clean)) {
     return true;
   }
   return isSafeHttpUrl(clean) && clean.startsWith("https://");

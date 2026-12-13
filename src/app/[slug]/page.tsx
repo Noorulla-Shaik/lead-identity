@@ -1,20 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BRAND_CONFIG, getCanonicalProfileUrl } from "@/config/brand";
-import { getAllMemberSlugs, getMemberBySlug } from "@/lib/members";
+import { getMemberBySlug } from "@/lib/members";
 import { MemberProfileView } from "@/components/profile/MemberProfileView";
 
-export const dynamicParams = false;
-
-export function generateStaticParams() {
-  const slugs = getAllMemberSlugs();
-  // Next.js `output: "export"` requires at least one param entry; when 0 members are published,
-  // a non-indexed placeholder falls through to `notFound()`.
-  if (slugs.length === 0) {
-    return [{ slug: "404-placeholder" }];
-  }
-  return slugs.map((slug) => ({ slug }));
-}
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
@@ -22,7 +12,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const member = getMemberBySlug(slug);
+  const member = await getMemberBySlug(slug);
 
   if (!member) {
     return {
@@ -76,7 +66,7 @@ export default async function MemberProfilePage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const member = getMemberBySlug(slug);
+  const member = await getMemberBySlug(slug);
 
   if (!member) {
     notFound();
