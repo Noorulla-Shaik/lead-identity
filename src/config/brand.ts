@@ -27,6 +27,9 @@ export const BRAND_CONFIG = {
   officialWebsiteUrl: "https://leadclub.xyz",
   identityBaseUrl: resolveIdentityBaseUrl(),
   copyrightYear: 2026,
+  logoPath: "/images/lead-logo.webp",
+  emblemPath: "/images/lead-emblem.webp",
+  ogImagePath: "/images/og-home.png",
   colors: {
     warmIvory: "#F2EFE7",
     softCream: "#E8E4DA",
@@ -36,7 +39,6 @@ export const BRAND_CONFIG = {
     concreteGrey: "#A5A29A",
     metallicSilver: "#C4C4C4",
   },
-  customLogoSrc: null as string | null,
 } as const;
 
 export function getCanonicalProfileUrl(slug: string): string {

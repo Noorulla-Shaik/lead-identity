@@ -10,6 +10,7 @@ import {
   PageTransition,
 } from "@/components/MotionPrimitives";
 import { DirectoryClient } from "@/components/directory/DirectoryClient";
+import { BrandRevealShowcase } from "@/components/home/BrandRevealShowcase";
 
 export const metadata: Metadata = {
   title: `${BRAND_CONFIG.platformName} — ${BRAND_CONFIG.clubName}`,
@@ -23,6 +24,21 @@ export const metadata: Metadata = {
     description:
       "The People Behind LEAD. A collective of thinkers, builders and leaders shaping what comes next.",
     url: BRAND_CONFIG.identityBaseUrl,
+    images: [
+      {
+        url: BRAND_CONFIG.ogImagePath,
+        width: 1200,
+        height: 630,
+        alt: `${BRAND_CONFIG.clubName} — ${BRAND_CONFIG.clubMotto}`,
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${BRAND_CONFIG.platformName} — ${BRAND_CONFIG.clubName}`,
+    description:
+      "The People Behind LEAD. A collective of thinkers, builders and leaders shaping what comes next.",
+    images: [BRAND_CONFIG.ogImagePath],
   },
 };
 
@@ -51,9 +67,9 @@ export default function HomePage() {
             </div>
 
             <div className="relative z-10 mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-12">
-              <div className="grid grid-cols-1 items-end gap-12 lg:grid-cols-12 lg:gap-10">
-                <div className="lg:col-span-8">
-                  <HeroMotionGroup className="space-y-7 sm:space-y-8">
+              <div className="grid grid-cols-1 items-center gap-12 md:grid-cols-12 md:gap-8 lg:gap-12">
+                <div className="md:col-span-7">
+                  <HeroMotionGroup className="space-y-6 sm:space-y-7 lg:space-y-8">
                     <p
                       data-fade-reveal
                       className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold tracking-[0.18em] text-[var(--ink-carbon)] uppercase"
@@ -67,7 +83,7 @@ export default function HomePage() {
                       </span>
                     </p>
 
-                    <h1 className="font-display text-[clamp(2.15rem,7.5vw,6.85rem)] font-extrabold tracking-[-0.04em] leading-[0.94] text-[var(--ink-carbon)] uppercase">
+                    <h1 className="font-display text-[clamp(2.2rem,5.2vw,5.75rem)] font-extrabold tracking-[-0.04em] leading-[0.94] text-[var(--ink-carbon)] uppercase">
                       <span className="block overflow-hidden pb-1">
                         <span data-mask-reveal className="block">
                           THE PEOPLE
@@ -83,7 +99,7 @@ export default function HomePage() {
 
                     <p
                       data-fade-reveal
-                      className="max-w-xl text-base leading-[1.68] font-medium text-[var(--ink-carbon)] sm:text-xl"
+                      className="max-w-xl text-base leading-[1.68] font-medium text-[var(--ink-carbon)] sm:text-lg lg:text-xl"
                     >
                       A collective of thinkers, builders and leaders shaping what comes next.
                     </p>
@@ -114,25 +130,21 @@ export default function HomePage() {
                         </a>
                       </MagneticElement>
                     </div>
+
+                    <div
+                      data-fade-reveal
+                      className="max-w-md border-t border-[var(--rule-hairline)] pt-5"
+                    >
+                      <p className="font-mono text-[11px] tracking-[0.14em] text-[var(--ink-muted)] uppercase">
+                        {String(members.length).padStart(2, "0")} Profiles Published · Independent Static Registry
+                      </p>
+                    </div>
                   </HeroMotionGroup>
                 </div>
 
-                {/* Editorial Colophon Block */}
-                <div className="border-t border-[var(--rule-strong)] pt-6 lg:col-span-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
-                  <div className="space-y-4">
-                    <span
-                      aria-hidden="true"
-                      className="block h-[2px] w-10 bg-[var(--orange)]"
-                    />
-                    <p className="text-base leading-[1.7] text-[var(--ink-muted)]">
-                      LEAD Identity is the standalone digital profile platform for{" "}
-                      {BRAND_CONFIG.clubName}, built to preserve individual member
-                      identities independently of external club portals.
-                    </p>
-                    <p className="font-mono text-[11px] tracking-[0.14em] text-[var(--ink-carbon)] uppercase">
-                      {String(members.length).padStart(2, "0")} Profiles Published
-                    </p>
-                  </div>
+                {/* Signature Official Brand Reveal Showcase */}
+                <div className="md:col-span-5">
+                  <BrandRevealShowcase />
                 </div>
               </div>
             </div>

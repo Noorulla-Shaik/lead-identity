@@ -10,17 +10,36 @@ export const metadata: Metadata = {
     template: `%s`,
   },
   description: `${BRAND_CONFIG.clubDescription} ${BRAND_CONFIG.clubMotto}`,
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [
+      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
   openGraph: {
     type: "website",
     siteName: BRAND_CONFIG.platformName,
     title: `${BRAND_CONFIG.platformName} — ${BRAND_CONFIG.clubName}`,
     description: `${BRAND_CONFIG.clubDescription} ${BRAND_CONFIG.clubMotto}`,
     url: BRAND_CONFIG.identityBaseUrl,
+    images: [
+      {
+        url: BRAND_CONFIG.ogImagePath,
+        width: 1200,
+        height: 630,
+        alt: `${BRAND_CONFIG.clubName} — ${BRAND_CONFIG.clubMotto}`,
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
     title: `${BRAND_CONFIG.platformName} — ${BRAND_CONFIG.clubName}`,
     description: `${BRAND_CONFIG.clubDescription} ${BRAND_CONFIG.clubMotto}`,
+    images: [BRAND_CONFIG.ogImagePath],
   },
 };
 

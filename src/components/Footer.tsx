@@ -63,13 +63,23 @@ export function Footer({
       <div className="mx-auto max-w-[1440px] px-4 pt-12 pb-10 sm:px-8 sm:pt-16 sm:pb-12 lg:px-12">
         {/* Top Metadata & Actions Row */}
         <div className="flex flex-col justify-between gap-6 border-b border-[var(--rule-hairline)] pb-8 sm:flex-row sm:items-center sm:pb-10">
-          <div className="space-y-1.5">
-            <p className="font-mono text-xs font-medium tracking-[0.14em] text-[var(--ink-carbon)] uppercase">
-              {BRAND_CONFIG.clubMotto}
-            </p>
-            <p className="font-mono text-[11px] text-[var(--ink-muted)]">
-              © {BRAND_CONFIG.copyrightYear} {BRAND_CONFIG.clubName}
-            </p>
+          <div className="flex items-center gap-3.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={BRAND_CONFIG.emblemPath}
+              alt={`${BRAND_CONFIG.clubName} emblem`}
+              width={40}
+              height={40}
+              className="h-9 w-9 shrink-0 object-contain sm:h-10 sm:w-10"
+            />
+            <div className="space-y-1">
+              <p className="font-mono text-xs font-medium tracking-[0.14em] text-[var(--ink-carbon)] uppercase">
+                {BRAND_CONFIG.clubMotto}
+              </p>
+              <p className="font-mono text-[11px] text-[var(--ink-muted)]">
+                © {BRAND_CONFIG.copyrightYear} {BRAND_CONFIG.clubName}
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-5 font-mono text-[11px] tracking-[0.12em] text-[var(--ink-carbon)] uppercase sm:gap-6">

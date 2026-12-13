@@ -8,6 +8,7 @@ import {
   REQUIRED_HEADERS,
   assertSafeRemoteUrl,
   fetchPublishedCsvRows,
+  isPrivateOrReservedIp,
   normalizeImageSourceUrl,
   optimizePortraitToWebp,
   syncMemberPortraits,
@@ -107,6 +108,61 @@ test("supports all Google Drive sharing link formats and rejects private/unsafe 
 
   assert.throws(() => assertSafeRemoteUrl("http://127.0.0.1/secret.jpg"), /unsafe local\/private/);
   assert.throws(() => assertSafeRemoteUrl("http://169.254.169.254/meta"), /unsafe local\/private/);
+  assert.throws(() => assertSafeRemoteUrl("https://[::ffff:127.0.0.1]/x.jpg"), /unsafe local\/private/);
+  assert.throws(() => assertSafeRemoteUrl("https://0x7f000001/x.jpg"), /unsafe local\/private/);
+  assert.throws(() => assertSafeRemoteUrl("https://user:pass@example.com/a.jpg"), /Credentials/);
+  assert.throws(() => assertSafeRemoteUrl("http://example.com/a.jpg"), /Only https:\/\/ URLs/);
+  assert.equal(isPrivateOrReservedIp("100.64.0.1"), true);
+  assert.equal(isPrivateOrReservedIp("fc00::1"), true);
+  assert.equal(isPrivateOrReservedIp("fe80::1"), true);
+  assert.equal(isPrivateOrReservedIp("8.8.8.8"), false);
+});
+
+test("blocks path traversal, MIME spoofing, oversized chunked responses, and handles HTTP 429", async () => {
+  const tmpPublic = fs.mkdtempSync(path.join(os.tmpdir(), "lead-sync-sec-"));
+  const members = transformSheetRowsToMembers([
+    REQUIRED_HEADERS,
+    makeRow({ slug: "traversal-user", profileImage: "/../.env.local" }),
+    makeRow({ slug: "spoof-mime", profileImage: "https://example.org/fake.jpg" }),
+    makeRow({ slug: "huge-stream", profileImage: "https://example.org/huge.jpg" }),
+    makeRow({ slug: "rate-limited", profileImage: "https://example.org/ratelimit.jpg" }),
+  ]);
+
+  const { warnings } = await syncMemberPortraits(members, {
+    publicDir: tmpPublic,
+    fetchImpl: async (url) => {
+      if (url.includes("fake.jpg")) {
+        return new Response(Buffer.from("<svg><script>alert(1)</script></svg>"), {
+          status: 200,
+          headers: { "content-type": "image/jpeg" },
+        });
+      }
+      if (url.includes("huge.jpg")) {
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array(6 * 1024 * 1024));
+            controller.enqueue(new Uint8Array(6 * 1024 * 1024));
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "image/jpeg" },
+        });
+      }
+      return new Response("Too Many Requests", {
+        status: 429,
+        headers: { "retry-after": "30" },
+      });
+    },
+  });
+
+  assert.equal(warnings.length, 4);
+  assert.equal(members[0].profileImage, "");
+  assert.equal(members[1].profileImage, "");
+  assert.equal(members[2].profileImage, "");
+  assert.equal(members[3].profileImage, "");
+  fs.rmSync(tmpPublic, { recursive: true, force: true });
 });
 
 test("optimizes portraits to WebP, strips EXIF, caches hits, invalidates on change, and cleans deleted members", async () => {

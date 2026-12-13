@@ -29,6 +29,25 @@ export const RESERVED_ROUTE_SLUGS = new Set([
 ]);
 
 export const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function isSafeHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+export function isSafePortraitSrc(rawSrc: string): boolean {
+  const clean = rawSrc.trim();
+  if (!clean) return true;
+  if (clean.startsWith("/images/") && !clean.includes("..")) {
+    return true;
+  }
+  return isSafeHttpUrl(clean) && clean.startsWith("https://");
+}
 
 export function validateMembersCollection(members: MemberRecord[]): void {
   if (!Array.isArray(members)) {
@@ -77,6 +96,31 @@ export function validateMembersCollection(members: MemberRecord[]): void {
 
     if (!bioText || typeof bioText !== "string" || !bioText.trim()) {
       throw new Error(`Member "${member.slug}" must include biography content.`);
+    }
+
+    if (member.profileImage && !isSafePortraitSrc(member.profileImage)) {
+      throw new Error(`Member "${member.slug}" has an unsafe profileImage path.`);
+    }
+
+    const links = member.socialLinks;
+    if (links) {
+      for (const platform of ["linkedin", "github", "instagram", "portfolio", "x"] as const) {
+        const entry = links[platform];
+        const rawUrl = typeof entry === "string" ? entry : entry?.url;
+        if (rawUrl && !isSafeHttpUrl(rawUrl)) {
+          throw new Error(`Member "${member.slug}" has an unsafe URL in "${platform}".`);
+        }
+      }
+      if (links.email && !EMAIL_REGEX.test(links.email)) {
+        throw new Error(`Member "${member.slug}" has an invalid email "${links.email}".`);
+      }
+      if (links.other) {
+        for (const extra of links.other) {
+          if (!extra.url || !isSafeHttpUrl(extra.url)) {
+            throw new Error(`Member "${member.slug}" has an unsafe URL in "other" channels.`);
+          }
+        }
+      }
     }
   }
 }

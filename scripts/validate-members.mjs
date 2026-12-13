@@ -65,10 +65,17 @@ for (const [index, member] of activeDataset.entries()) {
   }
 
   if (typeof member.profileImage === "string" && member.profileImage.trim().startsWith("/")) {
-    const fullImgPath = path.join(process.cwd(), "public", member.profileImage.trim());
-    if (!fs.existsSync(fullImgPath)) {
+    const cleanRel = path.posix.normalize(member.profileImage.trim());
+    const publicRoot = path.resolve(process.cwd(), "public");
+    const fullImgPath = path.resolve(publicRoot, `.${cleanRel}`);
+    if (
+      !cleanRel.startsWith("/images/") ||
+      cleanRel.includes("..") ||
+      !fullImgPath.startsWith(publicRoot + path.sep) ||
+      !fs.existsSync(fullImgPath)
+    ) {
       errors.push(
-        `Member "${member.slug || label}" references missing local photograph "${member.profileImage}".`
+        `Member "${member.slug || label}" references missing or invalid local photograph "${member.profileImage}".`
       );
     }
   }

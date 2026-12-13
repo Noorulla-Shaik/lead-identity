@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
+import dns from "node:dns/promises";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import sharp from "sharp";
 
@@ -51,11 +53,14 @@ export const RESERVED_ROUTE_SLUGS = new Set([
   "og",
 ]);
 
-export const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB safety limit
+const MAX_CSV_BYTES = 5 * 1024 * 1024; // 5 MB CSV safety limit
 const MAX_REDIRECTS = 5;
 const NETWORK_TIMEOUT_MS = 15000;
+
+export { SLUG_REGEX };
 
 const SUPPORTED_IMAGE_MIME_TYPES = new Set([
   "image/jpeg",
@@ -154,28 +159,83 @@ function formatChannelHandle(platform, urlObj) {
   return urlObj.hostname.replace(/^www\./, "");
 }
 
+function ipv4ToInt(ip) {
+  const parts = ip.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return null;
+  }
+  return ((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0;
+}
+
+function isPrivateOrReservedIpv4(ip) {
+  const num = ipv4ToInt(ip);
+  if (num === null) return true;
+  const first = (num >>> 24) & 0xff;
+  const second = (num >>> 16) & 0xff;
+
+  if (first === 0) return true; // 0.0.0.0/8
+  if (first === 10) return true; // 10.0.0.0/8
+  if (first === 100 && second >= 64 && second <= 127) return true; // 100.64.0.0/10 CGNAT
+  if (first === 127) return true; // 127.0.0.0/8 loopback
+  if (first === 169 && second === 254) return true; // 169.254.0.0/16 link-local & cloud metadata
+  if (first === 172 && second >= 16 && second <= 31) return true; // 172.16.0.0/12
+  if (first === 192 && second === 0 && ((num >>> 8) & 0xff) === 0) return true; // 192.0.0.0/24
+  if (first === 192 && second === 168) return true; // 192.168.0.0/16
+  if (first === 198 && (second === 18 || second === 19)) return true; // 198.18.0.0/15
+  if (first >= 224) return true; // Multicast & reserved 224.0.0.0/4+
+  return false;
+}
+
+export function isPrivateOrReservedIp(ip) {
+  const clean = String(ip ?? "").replace(/^\[|\]$/g, "").split("%")[0].toLowerCase();
+  const ipVersion = net.isIP(clean);
+  if (ipVersion === 4) {
+    return isPrivateOrReservedIpv4(clean);
+  }
+  if (ipVersion === 6) {
+    if (clean === "::" || clean === "::1") return true;
+    // IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1)
+    if (clean.startsWith("::ffff:")) {
+      const tail = clean.slice("::ffff:".length);
+      if (net.isIPv4(tail)) return isPrivateOrReservedIpv4(tail);
+      const hexParts = tail.split(":");
+      if (hexParts.length === 2) {
+        const hi = parseInt(hexParts[0], 16);
+        const lo = parseInt(hexParts[1], 16);
+        if (Number.isFinite(hi) && Number.isFinite(lo)) {
+          return isPrivateOrReservedIpv4(`${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`);
+        }
+      }
+      return true;
+    }
+    const firstHextet = parseInt(clean.split(":")[0] || "0", 16);
+    if ((firstHextet & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+    if ((firstHextet & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((firstHextet & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+    return false;
+  }
+  return false;
+}
+
 function isPrivateOrLocalHostname(hostname) {
-  const lower = hostname.toLowerCase();
+  const lower = hostname.replace(/^\[|\]$/g, "").toLowerCase();
   if (
     lower === "localhost" ||
-    lower === "0.0.0.0" ||
-    lower === "::1" ||
-    lower === "[::1]" ||
+    lower.endsWith(".localhost") ||
     lower.endsWith(".local") ||
     lower.endsWith(".internal")
   ) {
     return true;
   }
-  if (/^127\./.test(lower) || /^10\./.test(lower) || /^192\.168\./.test(lower)) {
+  if (net.isIP(lower)) {
+    return isPrivateOrReservedIp(lower);
+  }
+  // Reject non-canonical single-integer or octal/hex IPv4 forms (e.g. 2130706433, 0x7f000001, 0177.0.0.1)
+  if (/^(?:0x[0-9a-f]+|0[0-7]+|\d+)$/i.test(lower)) {
     return true;
   }
-  if (/^169\.254\./.test(lower)) {
+  if (/^(?:0[0-7]+|0x[0-9a-f]+|\d+)(?:\.(?:0[0-7]+|0x[0-9a-f]+|\d+)){3}$/i.test(lower)) {
     return true;
-  }
-  const match172 = lower.match(/^172\.(\d+)\./);
-  if (match172) {
-    const second = Number(match172[1]);
-    if (second >= 16 && second <= 31) return true;
   }
   return false;
 }
@@ -192,13 +252,50 @@ export function assertSafeRemoteUrl(urlString, label = "URL") {
     throw new Error(`Unsupported ${label} protocol "${parsed.protocol}".`);
   }
 
+  if (parsed.username || parsed.password) {
+    throw new Error(`Credentials in ${label} are not permitted.`);
+  }
+
   if (isPrivateOrLocalHostname(parsed.hostname)) {
     throw new Error(
       `Blocked unsafe local/private ${label} host "${parsed.hostname}".`
     );
   }
 
+  if (parsed.protocol !== "https:") {
+    throw new Error(`Insecure ${label} protocol "${parsed.protocol}". Only https:// URLs are allowed.`);
+  }
+
   return parsed;
+}
+
+async function assertDnsSafe(hostname, label = "URL") {
+  const cleanHost = hostname.replace(/^\[|\]$/g, "");
+  if (net.isIP(cleanHost)) {
+    if (isPrivateOrReservedIp(cleanHost)) {
+      throw new Error(`Blocked unsafe local/private ${label} IP "${cleanHost}".`);
+    }
+    return;
+  }
+
+  let addresses;
+  try {
+    addresses = await dns.lookup(cleanHost, { all: true, verbatim: true });
+  } catch (err) {
+    throw new Error(`DNS resolution failed for ${label} host "${cleanHost}": ${err.message}`);
+  }
+
+  if (!addresses || addresses.length === 0) {
+    throw new Error(`No DNS addresses resolved for ${label} host "${cleanHost}".`);
+  }
+
+  for (const entry of addresses) {
+    if (isPrivateOrReservedIp(entry.address)) {
+      throw new Error(
+        `Blocked DNS rebinding/private IP "${entry.address}" resolved for ${label} host "${cleanHost}".`
+      );
+    }
+  }
 }
 
 /**
@@ -461,22 +558,54 @@ export function transformSheetRowsToMembers(rawRows) {
   return staged.map((item) => item.record);
 }
 
+async function readResponseBytesWithLimit(response, maxBytes, label = "Response") {
+  if (!response.body || typeof response.body.getReader !== "function") {
+    const buf = Buffer.from(await response.arrayBuffer());
+    if (buf.length > maxBytes) {
+      throw new Error(`${label} exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit`);
+    }
+    return buf;
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`${label} exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit`);
+      }
+      chunks.push(Buffer.from(value));
+    }
+  }
+
+  return Buffer.concat(chunks, total);
+}
+
 /**
- * Fetches a remote URL while validating each redirect target, content size, and timeout.
+ * Fetches a remote URL while validating each redirect target, DNS resolution, size, and timeout.
  */
 async function fetchWithSafeRedirects(
   initialUrl,
-  { fetchImpl = fetch, headers = {} } = {}
+  { fetchImpl = fetch, headers = {}, label = "image URL", timeoutMs = NETWORK_TIMEOUT_MS } = {}
 ) {
   let currentUrl = initialUrl;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    assertSafeRemoteUrl(currentUrl, "image URL");
+    const parsed = assertSafeRemoteUrl(currentUrl, label);
+    if (fetchImpl === fetch) {
+      await assertDnsSafe(parsed.hostname, label);
+    }
 
     const response = await fetchImpl(currentUrl, {
       redirect: "manual",
       headers,
-      signal: AbortSignal.timeout(NETWORK_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
     if (response.status >= 300 && response.status < 400 && response.status !== 304) {
@@ -551,12 +680,21 @@ export async function syncMemberPortraits(
     }
 
     if (rawSrc.startsWith("/")) {
-      const localPath = path.join(publicDir, rawSrc);
-      if (!fs.existsSync(localPath)) {
-        const msg = `Member "${member.slug}" references missing local photograph "${rawSrc}".`;
+      const normalizedLocal = path.posix.normalize(rawSrc);
+      const resolvedPublic = path.resolve(publicDir);
+      const resolvedLocal = path.resolve(resolvedPublic, `.${normalizedLocal}`);
+      if (
+        !normalizedLocal.startsWith("/images/") ||
+        normalizedLocal.includes("..") ||
+        !resolvedLocal.startsWith(resolvedPublic + path.sep) ||
+        !fs.existsSync(resolvedLocal)
+      ) {
+        const msg = `Member "${member.slug}" references missing or invalid local photograph "${rawSrc}".`;
         if (strictImages) throw new Error(msg);
         warnings.push(msg);
         member.profileImage = "";
+      } else {
+        member.profileImage = normalizedLocal;
       }
       continue;
     }
@@ -617,6 +755,13 @@ export async function syncMemberPortraits(
         continue;
       }
 
+      if (response.status === 429) {
+        const retryAfter = response.headers.get("retry-after");
+        throw new Error(
+          `Rate limited (HTTP 429)${retryAfter ? ` — retry after ${retryAfter}s` : ""}`
+        );
+      }
+
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
@@ -640,12 +785,22 @@ export async function syncMemberPortraits(
         );
       }
 
-      const rawBuffer = Buffer.from(await response.arrayBuffer());
+      const rawBuffer = await readResponseBytesWithLimit(
+        response,
+        MAX_IMAGE_BYTES,
+        "Downloaded image"
+      );
       if (rawBuffer.length === 0) {
         throw new Error("Downloaded empty image buffer");
       }
-      if (rawBuffer.length > MAX_IMAGE_BYTES) {
-        throw new Error(`Downloaded image exceeds ${MAX_IMAGE_BYTES / (1024 * 1024)} MB limit`);
+
+      // Verify actual decoded image header matches a supported raster format before caching
+      const imgMeta = await sharp(rawBuffer, { limitInputPixels: 40_000_000 }).metadata();
+      if (
+        !imgMeta.format ||
+        !["jpeg", "png", "webp", "gif", "tiff", "avif", "heif"].includes(imgMeta.format)
+      ) {
+        throw new Error(`Decoded image format "${imgMeta.format || "unknown"}" is not permitted.`);
       }
 
       const rawHash = crypto.createHash("sha256").update(rawBuffer).digest("hex");
@@ -733,22 +888,23 @@ export async function fetchPublishedCsvRows(csvUrl, fetchImpl = fetch) {
     throw new Error(`Invalid GOOGLE_SHEETS_CSV_URL "${csvUrl}". Expected a valid https:// URL.`);
   }
 
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new Error(`Unsupported GOOGLE_SHEETS_CSV_URL protocol "${parsed.protocol}".`);
+  if (parsed.protocol !== "https:") {
+    throw new Error(`Unsupported GOOGLE_SHEETS_CSV_URL protocol "${parsed.protocol}". Expected https:.`);
   }
 
   let res;
   try {
-    res = await fetchImpl(parsed.toString(), {
-      redirect: "follow",
+    res = await fetchWithSafeRedirects(parsed.toString(), {
+      fetchImpl,
       headers: {
         Accept: "text/csv,text/plain;q=0.9,*/*;q=0.1",
       },
-      signal: AbortSignal.timeout(20000),
+      label: "GOOGLE_SHEETS_CSV_URL",
+      timeoutMs: 20000,
     });
   } catch (err) {
     throw new Error(
-      `Network error fetching Google Sheets CSV (${parsed.toString()}): ${err.message}`
+      `Network error fetching Google Sheets CSV (${parsed.origin}${parsed.pathname}): ${err.message}`
     );
   }
 
@@ -758,19 +914,29 @@ export async function fetchPublishedCsvRows(csvUrl, fetchImpl = fetch) {
     );
   }
 
+  if (res.status === 429) {
+    const retryAfter = res.headers.get("retry-after");
+    throw new Error(
+      `Rate limited by Google Sheets (HTTP 429)${retryAfter ? ` — retry after ${retryAfter}s` : ""}. Preserving previous dataset.`
+    );
+  }
+
   if (res.status === 404) {
     throw new Error(
-      `Google Sheet or worksheet not found (HTTP 404) at ${parsed.toString()}. Check the Spreadsheet ID and worksheet name.`
+      `Google Sheet or worksheet not found (HTTP 404). Check the Spreadsheet ID and worksheet name.`
     );
   }
 
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Google Sheets CSV fetch failed (HTTP ${res.status}): ${body.slice(0, 300)}`);
+    const errBuf = await readResponseBytesWithLimit(res, 16 * 1024, "CSV error response").catch(
+      () => Buffer.alloc(0)
+    );
+    throw new Error(`Google Sheets CSV fetch failed (HTTP ${res.status}): ${errBuf.toString("utf8").slice(0, 300)}`);
   }
 
   const contentType = (res.headers.get("content-type") || "").toLowerCase();
-  const text = await res.text();
+  const csvBuf = await readResponseBytesWithLimit(res, MAX_CSV_BYTES, "Google Sheets CSV");
+  const text = csvBuf.toString("utf8");
 
   if (
     contentType.includes("text/html") ||

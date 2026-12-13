@@ -85,3 +85,27 @@ Only approved public member information and photographs should be included in th
 KITS Akshar Institute of Technology
 
 Built for the community, by the community.
+
+## License
+
+The source code in this repository is licensed under the [MIT License](./LICENSE) (`Copyright (c) 2026 LEAD Club`).
+
+The MIT License applies **only to the software source code** and does **not** grant rights to:
+
+- Official LEAD Club logo (`public/images/lead-logo*`, `public/images/lead-emblem.webp`, `public/favicon.ico`, `public/apple-touch-icon.png`, `public/icon-*.png`, `public/images/og-home.png`)
+- Club branding, names, or trademarks
+- College logos or institutional marks
+- Member photographs or personal member information
+- Third-party copyrighted assets or dependencies governed by their own licenses (including `gsap`, licensed under the GreenSock Standard No-Charge License)
+
+## License
+
+The source code in this repository is licensed under the [MIT License](./LICENSE) (`Copyright (c) 2026 LEAD Club`).
+
+The MIT License applies **only to the software source code** and does **not** grant rights to:
+
+- Official LEAD Club logo (`public/images/lead-logo*`, `public/images/lead-emblem.webp`, `public/favicon.ico`, `public/apple-touch-icon.png`, `public/icon-*.png`, `public/images/og-home.png`)
+- Club branding, names, or trademarks
+- College logos or institutional marks
+- Member photographs or personal member information
+- Third-party copyrighted assets or dependencies governed by their own licenses (including `gsap`, licensed under the GreenSock Standard No-Charge License)

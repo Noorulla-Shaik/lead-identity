@@ -1,4 +1,5 @@
 import type { ChannelEntry, MemberRecord } from "@/types/member";
+import { isSafeHttpUrl } from "@/lib/validation";
 
 export type ChannelIconKey =
   | "linkedin"
@@ -22,20 +23,23 @@ function extractEntry(
   value: string | ChannelEntry | undefined
 ): { url: string; username?: string } | null {
   if (!value) return null;
+  const rawUrl = typeof value === "string" ? value.trim() : value.url?.trim();
+  if (!rawUrl || !isSafeHttpUrl(rawUrl)) return null;
+
   if (typeof value === "string") {
     try {
-      const parsed = new URL(value);
+      const parsed = new URL(rawUrl);
       const cleanPath = parsed.pathname.replace(/^\/+|\/+$/g, "");
       return {
-        url: value,
+        url: rawUrl,
         username: cleanPath || parsed.hostname.replace(/^www\./, ""),
       };
     } catch {
-      return { url: value };
+      return null;
     }
   }
   return {
-    url: value.url,
+    url: rawUrl,
     username: value.username,
   };
 }
@@ -119,6 +123,7 @@ export function resolveMemberChannels(member: MemberRecord): ResolvedChannelMeta
 
   if (links.other) {
     for (const [idx, extra] of links.other.entries()) {
+      if (!extra.url || !isSafeHttpUrl(extra.url)) continue;
       channels.push({
         key: `other-${idx}`,
         iconKey: "other",
