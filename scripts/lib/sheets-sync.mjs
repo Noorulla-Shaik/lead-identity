@@ -1,8 +1,10 @@
 import crypto from "node:crypto";
-import dns from "node:dns/promises";
+import dns from "node:dns";
 import fs from "node:fs";
+import https from "node:https";
 import net from "node:net";
 import path from "node:path";
+import { Readable } from "node:stream";
 import sharp from "sharp";
 
 export const REQUIRED_HEADERS = [
@@ -269,33 +271,105 @@ export function assertSafeRemoteUrl(urlString, label = "URL") {
   return parsed;
 }
 
-async function assertDnsSafe(hostname, label = "URL") {
-  const cleanHost = hostname.replace(/^\[|\]$/g, "");
-  if (net.isIP(cleanHost)) {
-    if (isPrivateOrReservedIp(cleanHost)) {
-      throw new Error(`Blocked unsafe local/private ${label} IP "${cleanHost}".`);
+/**
+ * Creates a Node socket lookup callback bound directly to TCP connection establishment,
+ * blocking DNS rebinding / TOCTOU attacks by validating every resolved IP before `connect()`.
+ */
+export function createPinnedSafeLookup(label = "URL", resolveFn = dns.lookup) {
+  return (hostname, options, callback) => {
+    if (typeof options === "function") {
+      callback = options;
+      options = {};
     }
-    return;
-  }
+    const opts = options || {};
+    const cleanHost = String(hostname ?? "").replace(/^\[|\]$/g, "");
 
-  let addresses;
-  try {
-    addresses = await dns.lookup(cleanHost, { all: true, verbatim: true });
-  } catch (err) {
-    throw new Error(`DNS resolution failed for ${label} host "${cleanHost}": ${err.message}`);
-  }
-
-  if (!addresses || addresses.length === 0) {
-    throw new Error(`No DNS addresses resolved for ${label} host "${cleanHost}".`);
-  }
-
-  for (const entry of addresses) {
-    if (isPrivateOrReservedIp(entry.address)) {
-      throw new Error(
-        `Blocked DNS rebinding/private IP "${entry.address}" resolved for ${label} host "${cleanHost}".`
+    const validateAndReply = (entries) => {
+      if (!entries || entries.length === 0) {
+        return callback(new Error(`No DNS addresses resolved for ${label} host "${cleanHost}".`));
+      }
+      for (const entry of entries) {
+        if (isPrivateOrReservedIp(entry.address)) {
+          return callback(
+            new Error(
+              `Blocked DNS rebinding/private IP "${entry.address}" resolved for ${label} host "${cleanHost}".`
+            )
+          );
+        }
+      }
+      if (opts.all) {
+        return callback(null, entries);
+      }
+      const first = entries[0];
+      return callback(
+        null,
+        first.address,
+        first.family || (net.isIPv6(first.address) ? 6 : 4)
       );
+    };
+
+    if (net.isIP(cleanHost)) {
+      const fam = net.isIPv6(cleanHost) ? 6 : 4;
+      return validateAndReply([{ address: cleanHost, family: fam }]);
     }
-  }
+
+    resolveFn(cleanHost, { ...opts, all: true, verbatim: true }, (err, addresses) => {
+      if (err) {
+        return callback(
+          new Error(`DNS resolution failed for ${label} host "${cleanHost}": ${err.message}`)
+        );
+      }
+      const normalized = Array.isArray(addresses)
+        ? addresses
+        : addresses
+          ? [{ address: addresses, family: net.isIPv6(addresses) ? 6 : 4 }]
+          : [];
+      return validateAndReply(normalized);
+    });
+  };
+}
+
+/**
+ * Performs an HTTPS request using socket-bound DNS validation (`lookup`) so the
+ * connected TCP peer IP is guaranteed to match the validated public IP.
+ */
+function safeHttpsRequest(urlString, { headers = {}, signal, label = "URL" } = {}) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(urlString);
+    const req = https.request(
+      parsed,
+      {
+        method: "GET",
+        headers,
+        lookup: createPinnedSafeLookup(label),
+        signal,
+      },
+      (res) => {
+        const status = res.statusCode ?? 500;
+        const responseHeaders = new Headers();
+        for (const [k, v] of Object.entries(res.headers)) {
+          if (Array.isArray(v)) {
+            for (const item of v) responseHeaders.append(k, item);
+          } else if (v !== undefined) {
+            responseHeaders.set(k, String(v));
+          }
+        }
+        const body =
+          status === 204 || status === 304 ? null : Readable.toWeb(res);
+        resolve({
+          status,
+          ok: status >= 200 && status < 300,
+          headers: responseHeaders,
+          body,
+        });
+      }
+    );
+
+    req.on("error", (err) => {
+      reject(err);
+    });
+    req.end();
+  });
 }
 
 /**
@@ -588,7 +662,7 @@ async function readResponseBytesWithLimit(response, maxBytes, label = "Response"
 }
 
 /**
- * Fetches a remote URL while validating each redirect target, DNS resolution, size, and timeout.
+ * Fetches a remote URL while validating each redirect target, socket-bound DNS resolution, size, and timeout.
  */
 async function fetchWithSafeRedirects(
   initialUrl,
@@ -597,16 +671,22 @@ async function fetchWithSafeRedirects(
   let currentUrl = initialUrl;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const parsed = assertSafeRemoteUrl(currentUrl, label);
-    if (fetchImpl === fetch) {
-      await assertDnsSafe(parsed.hostname, label);
-    }
+    assertSafeRemoteUrl(currentUrl, label);
 
-    const response = await fetchImpl(currentUrl, {
+    const requestOptions = {
       redirect: "manual",
       headers,
       signal: AbortSignal.timeout(timeoutMs),
-    });
+    };
+
+    const response =
+      fetchImpl === fetch
+        ? await safeHttpsRequest(currentUrl, {
+            headers,
+            signal: requestOptions.signal,
+            label,
+          })
+        : await fetchImpl(currentUrl, requestOptions);
 
     if (response.status >= 300 && response.status < 400 && response.status !== 304) {
       const location = response.headers.get("location");

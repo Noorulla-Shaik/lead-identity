@@ -7,6 +7,7 @@ import sharp from "sharp";
 import {
   REQUIRED_HEADERS,
   assertSafeRemoteUrl,
+  createPinnedSafeLookup,
   fetchPublishedCsvRows,
   isPrivateOrReservedIp,
   normalizeImageSourceUrl,
@@ -116,6 +117,38 @@ test("supports all Google Drive sharing link formats and rejects private/unsafe 
   assert.equal(isPrivateOrReservedIp("fc00::1"), true);
   assert.equal(isPrivateOrReservedIp("fe80::1"), true);
   assert.equal(isPrivateOrReservedIp("8.8.8.8"), false);
+});
+
+test("binds DNS validation to socket lookup and rejects DNS rebinding to private IPs", async () => {
+  // Rejects private IP returned by DNS alongside or instead of public IP
+  const rebindLookup = createPinnedSafeLookup("image URL", (_host, _opts, cb) => {
+    cb(null, [
+      { address: "93.184.216.34", family: 4 },
+      { address: "127.0.0.1", family: 4 },
+    ]);
+  });
+
+  await assert.rejects(
+    () =>
+      new Promise((resolve, reject) =>
+        rebindLookup("rebind.example", { all: false }, (err, address, family) =>
+          err ? reject(err) : resolve({ address, family })
+        )
+      ),
+    /Blocked DNS rebinding\/private IP "127\.0\.0\.1"/
+  );
+
+  // Pins verified public IP directly to socket connect callback
+  const validLookup = createPinnedSafeLookup("image URL", (_host, _opts, cb) => {
+    cb(null, [{ address: "93.184.216.34", family: 4 }]);
+  });
+
+  const pinned = await new Promise((resolve, reject) =>
+    validLookup("cdn.example", { all: false }, (err, address, family) =>
+      err ? reject(err) : resolve({ address, family })
+    )
+  );
+  assert.deepEqual(pinned, { address: "93.184.216.34", family: 4 });
 });
 
 test("blocks path traversal, MIME spoofing, oversized chunked responses, and handles HTTP 429", async () => {
