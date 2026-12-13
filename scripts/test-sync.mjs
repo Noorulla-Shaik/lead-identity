@@ -333,13 +333,14 @@ test("falls back safely on invalid image links, HTML responses, and preserves la
 
   fs.rmSync(tmpPublic, { recursive: true, force: true });
 
-  // Preserves snapshot if unchanged
+  // Preserves snapshot if unchanged and creates missing parent directories automatically
   const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), "lead-sync-json-"));
-  const jsonFile = path.join(tmpData, "members.json");
+  const jsonFile = path.join(tmpData, "nested", "src", "data", "members.json");
   const changed1 = writeSnapshotIfChanged(jsonFile, members);
   const changed2 = writeSnapshotIfChanged(jsonFile, members);
   assert.equal(changed1, true);
   assert.equal(changed2, false);
+  assert.equal(fs.existsSync(jsonFile), true);
   fs.rmSync(tmpData, { recursive: true, force: true });
 
   await assert.rejects(

@@ -935,18 +935,16 @@ export async function syncMemberPortraits(
     }
   }
 
-  // Write updated manifest & remove obsolete cached photographs
-  if (fs.existsSync(syncedDir) || Object.keys(nextManifest).length > 0) {
-    fs.mkdirSync(syncedDir, { recursive: true });
-    fs.writeFileSync(
-      manifestPath,
-      `${JSON.stringify(nextManifest, null, 2)}\n`,
-      "utf8"
-    );
-    for (const entry of fs.readdirSync(syncedDir)) {
-      if (!expectedFiles.has(entry)) {
-        fs.unlinkSync(path.join(syncedDir, entry));
-      }
+  // Ensure portrait cache directory exists, write updated manifest & remove obsolete cached photographs
+  fs.mkdirSync(syncedDir, { recursive: true });
+  fs.writeFileSync(
+    manifestPath,
+    `${JSON.stringify(nextManifest, null, 2)}\n`,
+    "utf8"
+  );
+  for (const entry of fs.readdirSync(syncedDir)) {
+    if (!expectedFiles.has(entry)) {
+      fs.unlinkSync(path.join(syncedDir, entry));
     }
   }
 

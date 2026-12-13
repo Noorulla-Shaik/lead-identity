@@ -20,6 +20,7 @@ export function writeSnapshotIfChanged(targetPath, members) {
   }
 
   const dir = path.dirname(targetPath);
+  fs.mkdirSync(dir, { recursive: true });
   const tempPath = path.join(dir, `.members.tmp.${process.pid}.json`);
   fs.writeFileSync(tempPath, nextJson, "utf8");
   fs.renameSync(tempPath, targetPath);
